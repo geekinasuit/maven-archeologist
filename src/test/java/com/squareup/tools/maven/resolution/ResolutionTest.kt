@@ -119,7 +119,7 @@ class ResolutionTest {
                     <groupId>foo.bar</groupId>
                     <artifactId>bar-bom</artifactId>
                     <version>1</version>
-                    <packaging>bom</packaging> 
+                    <packaging>bom</packaging>
                     <dependencies>
                       <groupId>foo.bar</groupId>
                       <artifactId>baz</artifactId>
@@ -127,6 +127,84 @@ class ResolutionTest {
                     </dependencies>
                   </project>
                   """.trimIndent()
+        )
+        .fakeArtifact(
+          repoUrl = "fake://repo",
+          coordinate = "foo.bar:managed-bom:1",
+          suffix = "pom",
+          pomContent = """<?xml version="1.0" encoding="UTF-8"?>
+                  <project><modelVersion>4.0.0</modelVersion>
+                    <groupId>foo.bar</groupId>
+                    <artifactId>managed-bom</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                    <dependencyManagement>
+                      <dependencies>
+                        <dependency>
+                          <groupId>foo.bar</groupId>
+                          <artifactId>managed</artifactId>
+                          <version>5</version>
+                        </dependency>
+                      </dependencies>
+                    </dependencyManagement>
+                  </project>
+                  """.trimIndent()
+        )
+        .fakeArtifact(
+          repoUrl = "fake://repo",
+          coordinate = "foo.bar:parent:1",
+          suffix = "pom",
+          pomContent = """<?xml version="1.0" encoding="UTF-8"?>
+                  <project><modelVersion>4.0.0</modelVersion>
+                    <groupId>foo.bar</groupId>
+                    <artifactId>parent</artifactId>
+                    <version>1</version>
+                    <packaging>pom</packaging>
+                    <properties>
+                      <baz.version>2</baz.version>
+                    </properties>
+                    <dependencyManagement>
+                      <dependencies>
+                        <dependency>
+                          <groupId>foo.bar</groupId>
+                          <artifactId>managed-bom</artifactId>
+                          <version>1</version>
+                          <type>pom</type>
+                          <scope>import</scope>
+                        </dependency>
+                      </dependencies>
+                    </dependencyManagement>
+                  </project>
+                  """.trimIndent()
+        )
+        .fakeArtifact(
+          repoUrl = "fake://repo",
+          coordinate = "foo.bar:child:1",
+          suffix = "txt",
+          pomContent = """<?xml version="1.0" encoding="UTF-8"?>
+                  <project><modelVersion>4.0.0</modelVersion>
+                    <parent>
+                      <groupId>foo.bar</groupId>
+                      <artifactId>parent</artifactId>
+                      <version>1</version>
+                      <relativePath/>
+                    </parent>
+                    <artifactId>child</artifactId>
+                    <packaging>txt</packaging>
+                    <dependencies>
+                      <dependency>
+                        <groupId>foo.bar</groupId>
+                        <artifactId>baz</artifactId>
+                        <version>${"$"}{baz.version}</version>
+                      </dependency>
+                      <dependency>
+                        <groupId>foo.bar</groupId>
+                        <artifactId>managed</artifactId>
+                      </dependency>
+                    </dependencies>
+                  </project>
+                  """.trimIndent(),
+          fileContent = "child\n"
         )
       )
   )
@@ -202,6 +280,20 @@ class ResolutionTest {
     assertThat(resolved.pom.localFile.readText()).contains("<artifactId>bar-bom</artifactId>")
     assertThat(resolved.pom.localFile.readText()).contains("<version>1</version>")
     assertThat(resolved.pom.localFile.readText()).contains("<packaging>bom</packaging>")
+  }
+
+  @Test fun testEffectiveModelResolution() {
+    val (status, resolved) = resolver.resolve(resolver.artifactFor("foo.bar:child:1"))
+    assertThat(status).isInstanceOf(SUCCESSFUL::class.java)
+    val model = resolved!!.model
+    assertThat(model.groupId).isEqualTo("foo.bar") // inherited from the parent
+    assertThat(model.version).isEqualTo("1") // inherited from the parent
+    assertThat(model.properties.getProperty("baz.version")).isEqualTo("2")
+    val versions = model.dependencies.associate { it.artifactId to it.version }
+    assertThat(versions).containsExactly(
+      "baz", "2", // interpolated from the parent's property
+      "managed", "5" // managed by the BOM the parent imports
+    )
   }
 
   @Test fun testBasicResolutionFail() {

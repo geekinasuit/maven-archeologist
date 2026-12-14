@@ -35,6 +35,7 @@ import org.apache.maven.model.building.DefaultModelBuildingRequest
 import org.apache.maven.model.building.ModelBuildingException
 import org.apache.maven.model.building.ModelBuildingRequest
 import org.apache.maven.model.building.ModelBuildingResult
+import org.apache.maven.model.interpolation.DefaultModelVersionProcessor
 import org.apache.maven.model.resolution.ModelResolver
 import org.apache.maven.model.validation.DefaultModelValidator
 
@@ -218,7 +219,7 @@ class ArtifactResolver(
   }
 
   private fun resolveMavenModel(pom: PomFile): ModelBuildingResult {
-    val validator = DefaultModelValidator()
+    val validator = DefaultModelValidator(DefaultModelVersionProcessor())
     val modelBuilder = modelBuilderFactory.newInstance()
       .setModelValidator(NoopEffectiveModelValidator(validator)) // we will validate it later.
 

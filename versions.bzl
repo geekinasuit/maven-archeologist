@@ -65,7 +65,7 @@ MAVEN_REPOSITORY_RULES_FORK = "geekinasuit"
 MAVEN_REPOSITORY_RULES_VERSION = "1b8716aa5184950a6cb067baaf566f6f4f621850"
 MAVEN_REPOSITORY_RULES_SHA = "4cb32bf4819ae3d60d71800682ccda8ccde00bfc0dd63756cb4b960853da5541"
 
-MAVEN_LIBRARY_VERSION = "3.6.3"
+MAVEN_LIBRARY_VERSION = "3.9.16"
 
 DIRECT_ARTIFACTS = {
     "com.github.ajalt:clikt:2.6.0": {"insecure": True},
@@ -79,16 +79,27 @@ DIRECT_ARTIFACTS = {
         "testonly": True,
         "exclude": ["com.google.guava:failureaccess", "com.google.guava:listenablefuture"],
     },
-    "com.squareup.okhttp3:okhttp:4.7.2": {"insecure": True},
-    "com.squareup.okio:okio:2.6.0": {"insecure": True},
-    "com.squareup.moshi:moshi:1.9.3": {"insecure": True},
-    "com.squareup.moshi:moshi-kotlin:1.9.3": {"insecure": True},
+    # okhttp 5.x and okio-jvm >= 3.10 are built with Kotlin 2.1 (they declare kotlin-stdlib
+    # 2.1.x); they wait for this repo's Kotlin toolchain to move to 2.x. okio 3.x's root `okio`
+    # artifact is a Kotlin multiplatform stub with no JVM classes, so depend on okio-jvm and keep
+    # the stub off the classpath.
+    "com.squareup.okhttp3:okhttp:4.12.1": {
+        "insecure": True,
+        "exclude": ["com.squareup.okio:okio"],
+    },
+    "com.squareup.okio:okio-jvm:3.9.1": {"insecure": True},
+    "com.squareup.moshi:moshi:1.15.2": {"insecure": True},
+    "com.squareup.moshi:moshi-kotlin:1.15.2": {"insecure": True},
     "org.apache.maven:maven-artifact:%s" % MAVEN_LIBRARY_VERSION: {"insecure": True},
     "org.apache.maven:maven-builder-support:%s" % MAVEN_LIBRARY_VERSION: {"insecure": True},
     "org.apache.maven:maven-model:%s" % MAVEN_LIBRARY_VERSION: {"insecure": True},
     "org.apache.maven:maven-model-builder:%s" % MAVEN_LIBRARY_VERSION: {
         "insecure": True,
-        "exclude": ["javax.inject:javax.inject", "org.eclipse.sisu:org.eclipse.sisu.inject"],
+        "exclude": [
+            "javax.inject:javax.inject",
+            "org.eclipse.sisu:org.eclipse.sisu.inject",
+            "org.ow2.asm:asm",  # declared, but no maven-model-builder class references it
+        ],
     },
     "junit:junit:4.13": {"insecure": True, "testonly": True},
 }
@@ -100,14 +111,15 @@ TRANSITIVE_ARTIFACTS = [
     "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
     "com.google.j2objc:j2objc-annotations:1.1",
     "com.googlecode.java-diff-utils:diffutils:1.3.0",
-    "org.apache.commons:commons-lang3:3.8.1",
     "org.checkerframework:checker-compat-qual:2.5.5",
     "org.checkerframework:checker-qual:2.5.2",
     "org.codehaus.mojo:animal-sniffer-annotations:1.17",
-    "org.codehaus.plexus:plexus-interpolation:1.26",
-    "org.codehaus.plexus:plexus-utils:3.3.0",
+    "org.codehaus.plexus:plexus-interpolation:1.29",
+    "org.codehaus.plexus:plexus-utils:3.6.1",
     "org.hamcrest:hamcrest-core:1.3",
     "org.jetbrains.kotlin:kotlin-stdlib-common:%s" % KOTLIN_VERSION,
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk7:%s" % KOTLIN_VERSION,
+    "org.jetbrains.kotlin:kotlin-stdlib-jdk8:%s" % KOTLIN_VERSION,
     "org.jetbrains.kotlin:kotlin-stdlib:%s" % KOTLIN_VERSION,
     "org.jetbrains.kotlin:kotlin-reflect:%s" % KOTLIN_VERSION,
     "org.jetbrains:annotations:13.0",
