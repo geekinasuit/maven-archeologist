@@ -109,7 +109,7 @@ class Main : CliktCommand() {
   val javadoc_file = "tools/release/placeholder-javadoc.jar"
 
   override fun run() {
-    if (!File("WORKSPACE").exists()) {
+    if (!File("MODULE.bazel").exists()) {
       System.err.println("Must run deployment script from the workspace root.")
       exitProcess(1)
     }

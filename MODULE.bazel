@@ -1,0 +1,33 @@
+# Copyright (C) 2020 Square, Inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License. You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License
+# is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
+# or implied. See the License for the specific language governing permissions and limitations under
+# the License.
+module(name = "maven_archeologist")
+
+bazel_dep(name = "rules_java", version = "8.14.0")
+
+# v1.9.6 is the last rules_kotlin 1.x release (see ARCH-002 for why not 2.x); its default kotlinc
+# is 1.9.23 (KOTLIN_VERSION in versions.bzl must match).
+bazel_dep(name = "rules_kotlin", version = "1.9.6")
+
+# The geekinasuit fork of bazel_maven_repository has no tagged release or registry entry, so it is
+# pinned by commit. git_override only applies in the root module, which this always is: consumers
+# take this library from Maven Central, not via bzlmod.
+bazel_dep(name = "maven_repository_rules", version = "0.0.0")
+git_override(
+    module_name = "maven_repository_rules",
+    commit = "d7119614be04b0675b5459c4d91919ca579a82d3",
+    remote = "https://github.com/geekinasuit/bazel_maven_repository.git",
+)
+
+maven_deps = use_extension("//:maven.bzl", "maven_deps")
+use_repo(maven_deps, "maven")
+
+register_toolchains("//:kotlin_toolchain")
