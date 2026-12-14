@@ -16,27 +16,45 @@ load(
     "//:versions.bzl",
     "KOTLIN_RULES_SHA",
     "KOTLIN_RULES_URL",
-    "RULES_JAVA_SHA",
-    "RULES_JAVA_URL",
     "MAVEN_REPOSITORY_RULES_FORK",
-    "MAVEN_REPOSITORY_RULES_SHA",
+    "MAVEN_REPOSITORY_RULES_INTEGRITY",
     "MAVEN_REPOSITORY_RULES_VERSION",
+    "RULES_JAVA_INTEGRITY",
+    "RULES_JAVA_URL",
+    "RULES_PYTHON_INTEGRITY",
+    "RULES_PYTHON_URL",
+    "RULES_PYTHON_VERSION",
     "maven_artifacts",
 )
 
-# ARCH-002: rules_java pinned AHEAD of rules_kotlin. rules_kotlin 1.9.6's kotlin_repositories()
-# pulls a rules_java too old for Bazel 7.7.1's test infra (@bazel_tools//tools/test:lcov_merger
-# loads @rules_java//java:java_binary.bzl, which the old one lacks). maybe() in
-# kotlin_repositories() is first-wins, so declaring a Bazel-7-compatible rules_java here keeps it.
+# rules_python and rules_java are declared AHEAD of rules_kotlin: kotlin_repositories() uses
+# maybe() (first-wins) and would otherwise pull versions too old for Bazel 8.
+http_archive(
+    name = "rules_python",
+    integrity = RULES_PYTHON_INTEGRITY,
+    strip_prefix = "rules_python-%s" % RULES_PYTHON_VERSION,
+    urls = [RULES_PYTHON_URL],
+)
+
 http_archive(
     name = "rules_java",
-    sha256 = RULES_JAVA_SHA,
+    integrity = RULES_JAVA_INTEGRITY,
     urls = [RULES_JAVA_URL],
 )
 
-load("@rules_java//java:repositories.bzl", "rules_java_dependencies", "rules_java_toolchains")
+load("@rules_java//java:rules_java_deps.bzl", "rules_java_dependencies")
 
 rules_java_dependencies()
+
+load("@bazel_features//:deps.bzl", "bazel_features_deps")
+
+bazel_features_deps()
+
+load("@com_google_protobuf//bazel/private:proto_bazel_features.bzl", "proto_bazel_features")
+
+proto_bazel_features(name = "proto_bazel_features")
+
+load("@rules_java//java:repositories.bzl", "rules_java_toolchains")
 
 rules_java_toolchains()
 
@@ -56,7 +74,7 @@ register_toolchains("//:kotlin_toolchain")
 
 http_archive(
     name = "maven_repository_rules",
-    sha256 = MAVEN_REPOSITORY_RULES_SHA,
+    integrity = MAVEN_REPOSITORY_RULES_INTEGRITY,
     strip_prefix = "bazel_maven_repository-%s" % MAVEN_REPOSITORY_RULES_VERSION,
     urls = ["https://github.com/%s/bazel_maven_repository/archive/%s.zip" % (MAVEN_REPOSITORY_RULES_FORK, MAVEN_REPOSITORY_RULES_VERSION)],
 )

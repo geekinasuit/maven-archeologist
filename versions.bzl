@@ -38,9 +38,8 @@ KOTLIN_LANGUAGE_LEVEL = "1.5"
 # the kotlin-stdlib/kotlin-reflect maven coordinates below, which must match the compiler.
 KOTLIN_VERSION = "1.9.23"
 
-# what version of the kotlin rules are we using
-# ARCH-002: bumped v1.6.0-RC-2 -> v1.9.6 (last 1.x; WORKSPACE mode on Bazel 7.7.1, mirrors the
-# bazel_maven_repository fork). Release asset name changed to rules_kotlin-<version>.tar.gz.
+# What version of the kotlin rules are we using. v1.9.6 is the last 1.x release (see ARCH-002 for
+# why not 2.x); it matches the bazel_maven_repository fork.
 KOTLIN_RULES_VERSION = "v1.9.6"
 KOTLIN_RULES_FORK = "bazelbuild"
 KOTLIN_RULES_SHA = "3b772976fec7bdcda1d84b9d39b176589424c047eb2175bed09aac630e50af43"
@@ -49,21 +48,27 @@ KOTLIN_RULES_URL = "https://github.com/{fork}/rules_kotlin/releases/download/{ve
     version = KOTLIN_RULES_VERSION,
 )
 
-# ARCH-002: rules_java pinned ahead of rules_kotlin. rules_kotlin 1.9.6's kotlin_repositories()
-# otherwise pulls a rules_java too old for Bazel 7.7.1's test infra (lcov_merger loads
-# @rules_java//java:java_binary.bzl). See WORKSPACE for the load ordering that makes this win.
-RULES_JAVA_VERSION = "7.6.5"
-RULES_JAVA_SHA = "8afd053dd2a7b85a4f033584f30a7f1666c5492c56c76e04eec4428bdb2a86cf"
+# rules_java is declared ahead of rules_kotlin so it wins over the older one kotlin_repositories()
+# would pull (maybe() is first-wins). Bazel 8 needs rules_java 8.x: java rules moved out of Bazel.
+RULES_JAVA_VERSION = "8.14.0"
+RULES_JAVA_INTEGRITY = "sha256-u+fZQ2DMntRgfsX9lJlf0exB6EJXAgtvCeZAVSgeyxI="
 RULES_JAVA_URL = "https://github.com/bazelbuild/rules_java/releases/download/{version}/rules_java-{version}.tar.gz".format(
     version = RULES_JAVA_VERSION,
 )
 
-# ARCH-002: repointed from square's 2.0.0-alpha-5 (fails on Bazel 7: "invalid user-provided repo
-# name ''") to the geekinasuit fork, which was modernized onto Bazel 7.7.1. No tagged release
-# exists yet, so pinned by commit SHA on the fork's master branch.
+# Declared ahead of rules_kotlin so it wins over the older rules_python kotlin_repositories() would
+# pull (maybe() is first-wins).
+RULES_PYTHON_VERSION = "0.40.0"
+RULES_PYTHON_INTEGRITY = "sha256-aQ4BQXJKu1aCZ+ADx7bZpUkl30DCdahwpNk0Fh3J3VM="
+RULES_PYTHON_URL = "https://github.com/bazelbuild/rules_python/releases/download/{version}/rules_python-{version}.tar.gz".format(
+    version = RULES_PYTHON_VERSION,
+)
+
+# The geekinasuit fork of bazel_maven_repository (square's 2.0.0-alpha-5 fails on Bazel 7+). No
+# tagged release exists yet, so pinned by commit SHA on the fork's master branch.
 MAVEN_REPOSITORY_RULES_FORK = "geekinasuit"
-MAVEN_REPOSITORY_RULES_VERSION = "1b8716aa5184950a6cb067baaf566f6f4f621850"
-MAVEN_REPOSITORY_RULES_SHA = "4cb32bf4819ae3d60d71800682ccda8ccde00bfc0dd63756cb4b960853da5541"
+MAVEN_REPOSITORY_RULES_VERSION = "800ab0047b73e898f3b2f9e7bd683cb97f4b3aa0"
+MAVEN_REPOSITORY_RULES_INTEGRITY = "sha256-/4H2Qg4kx3yjtaTh4/PWsgn3GqcB2P2kzeddp9rwZ1s="
 
 MAVEN_LIBRARY_VERSION = "3.9.16"
 
