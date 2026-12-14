@@ -45,7 +45,7 @@ kt_jvm_test(
     test_class = "com.squareup.tools.maven.resolution.GradleModuleParsingTest",
     deps = [
         "@maven//com/google/truth",
-        "@maven//com/squareup/okio",
+        "@maven//com/squareup/okio:okio-jvm",
         "@maven//junit",
     ],
 )
