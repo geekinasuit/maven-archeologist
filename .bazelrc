@@ -1,7 +1,19 @@
-# ARCH-002: Bazel 7.x defaults bzlmod on and auto-creates an empty MODULE.bazel. This repo's
-# external deps (rules_kotlin, bazel_maven_repository) are still declared in WORKSPACE, so keep
-# WORKSPACE loading (bzlmod migration is ARCH-005, blocked on bazel_maven_repository).
+# External deps (rules_kotlin, bazel_maven_repository) are still declared in WORKSPACE, so keep
+# WORKSPACE loading on and bzlmod off (bzlmod migration is ARCH-005). Bazel 8 disables WORKSPACE
+# by default, hence --enable_workspace.
 common --noenable_bzlmod
+common --enable_workspace
+
+# bazel_maven_repository's rules and generated BUILD files (and tools/release/release.bzl) use the
+# built-in Java symbols, which Bazel 8 serves by autoloading them from @rules_java. Setting this
+# flag REPLACES Bazel's default autoload list; the default would also autoload from the
+# rules_android 0.1.1 that rules_kotlin's kotlin_repositories() declares, which fails to load
+# ("@@rules_android//providers:providers.bzl does not have [a package]").
+common --incompatible_autoload_externally=+@rules_java
+
+# The kt_jvm_test launcher looks for the JDK under the legacy runfiles path
+# (<workspace>/external/remotejdk17_*/bin/java), which Bazel 8 no longer creates by default.
+build --legacy_external_runfiles
 
 # The checked-in JUnit runner calls setSecurityManager, which JDK 18+ refuses; remotejdk_17 warns
 # but permits. Do NOT use --java_language_version=17 (breaks the rules_kotlin builder's jvm_target).
