@@ -9,6 +9,7 @@
 # is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express
 # or implied. See the License for the specific language governing permissions and limitations under
 # the License.
+load("@rules_java//java/common:java_info.bzl", "JavaInfo")
 load("//:versions.bzl", "maven_artifacts")
 
 def maven_pom_from_metadata(
