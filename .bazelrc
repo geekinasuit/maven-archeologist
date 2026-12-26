@@ -3,10 +3,8 @@
 # autoload list, which bazel_maven_repository's rules need for the built-in Java symbols.
 common --incompatible_disable_autoloads_in_main_repo
 
-# The kt_jvm_test launcher looks for the JDK under the legacy runfiles path
-# (<runfiles>/_main/external/<remotejdk repo>/bin/java), which Bazel 8 no longer creates by
-# default.
-build --legacy_external_runfiles
+# The Kotlin compiler refuses to run on JDK 11, Bazel's default runtime for build tools.
+build --tool_java_runtime_version=remotejdk_17
 
 # The checked-in JUnit runner calls setSecurityManager, which JDK 18+ refuses; remotejdk_17 warns
 # but permits. Do NOT use --java_language_version=17 (breaks the rules_kotlin builder's jvm_target).
