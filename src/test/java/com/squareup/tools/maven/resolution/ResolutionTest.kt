@@ -24,6 +24,7 @@ import com.squareup.tools.maven.resolution.FetchStatus.RepositoryFetchStatus.FET
 import com.squareup.tools.maven.resolution.FetchStatus.RepositoryFetchStatus.NOT_FOUND
 import com.squareup.tools.maven.resolution.FetchStatus.RepositoryFetchStatus.SUCCESSFUL
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.net.ConnectException
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
@@ -360,15 +361,18 @@ class ResolutionTest {
   }
 
   @Test fun testParentFetchErrorGivesUnderlyingReason() {
-    val content = mutableMapOf<String, String>().fakePom("foo.bar:orphan:1", orphanParent)
-    val failures = mapOf(
-      "$repoUrl/foo/bar/orphan-parent/1/orphan-parent-1.pom" to
-        FETCH_ERROR(message = "Error fetching", error = IOException("disk full"))
-    )
-    val (status, _) =
-      resolverFor(content, failures).resolve(resolver.artifactFor("foo.bar:orphan:1"))
-    assertThat(status).isInstanceOf(FETCH_ERROR::class.java)
-    assertThat((status as FETCH_ERROR).error!!.message).contains("disk full")
+    fun messageFor(parentStatus: FETCH_ERROR): String? {
+      val content = mutableMapOf<String, String>().fakePom("foo.bar:orphan:1", orphanParent)
+      val failures =
+        mapOf("$repoUrl/foo/bar/orphan-parent/1/orphan-parent-1.pom" to parentStatus)
+      val (status, _) =
+        resolverFor(content, failures).resolve(resolver.artifactFor("foo.bar:orphan:1"))
+      return (status as FETCH_ERROR).error!!.message
+    }
+    assertThat(messageFor(FETCH_ERROR(message = "Error fetching", error = IOException("disk full"))))
+      .contains("disk full")
+    assertThat(messageFor(FETCH_ERROR(error = SocketTimeoutException())))
+      .contains("SocketTimeoutException")
   }
 
   @Test fun testLenientInvalidParentHashIsReported() {
