@@ -106,7 +106,8 @@ class ArtifactResolver(
       cacheDir = cacheDir,
       fetcher = fetcher,
       repositories = repositories,
-      suppressAddRepositoryWarnings = suppressAddRepositoryWarnings
+      suppressAddRepositoryWarnings = suppressAddRepositoryWarnings,
+      strictHashValidation = strictHashValidation
   ),
   private val modelInterceptor: (Model) -> Unit = { }
 ) {
