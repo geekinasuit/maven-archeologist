@@ -61,27 +61,22 @@ class HttpArtifactFetcher(
           info { "Fetched $url with response code ${response.code}" }
           when (response.code) {
             200 -> {
-              response.body?.bytes()
-                ?.let { body ->
-                  try {
-                    val localFile = cacheDir.resolve(path)
-                    safeWrite(localFile, body)
-                    if (fileSpec.localFile.exists) SUCCESSFUL.SUCCESSFULLY_FETCHED
-                    else FETCH_ERROR(
-                      repository = repository.id,
-                      message = "File downloaded but did not write successfully."
-                    )
-                  } catch (e: IOException) {
-                    FETCH_ERROR(
-                      repository = repository.id,
-                      message = "Failed to write file",
-                      error = e
-                    )
-                  }
-                } ?: FETCH_ERROR(
-                repository = repository.id,
-                message = "$path was resolved from ${repository.url} with no body"
-              )
+              val body = response.body.bytes()
+              try {
+                val localFile = cacheDir.resolve(path)
+                safeWrite(localFile, body)
+                if (fileSpec.localFile.exists) SUCCESSFUL.SUCCESSFULLY_FETCHED
+                else FETCH_ERROR(
+                  repository = repository.id,
+                  message = "File downloaded but did not write successfully."
+                )
+              } catch (e: IOException) {
+                FETCH_ERROR(
+                  repository = repository.id,
+                  message = "Failed to write file",
+                  error = e
+                )
+              }
             }
             404 -> NOT_FOUND
             else -> {

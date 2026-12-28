@@ -58,13 +58,10 @@ DIRECT_ARTIFACTS = {
         "testonly": True,
         "exclude": ["com.google.guava:failureaccess", "com.google.guava:listenablefuture"],
     },
-    # okio 3.x's root `okio` artifact is a Kotlin multiplatform stub with no JVM classes, so depend
-    # on okio-jvm and keep the stub off the classpath.
-    "com.squareup.okhttp3:okhttp:4.12.1": {
-        "insecure": True,
-        "exclude": ["com.squareup.okio:okio"],
-    },
-    "com.squareup.okio:okio-jvm:3.9.1": {"insecure": True},
+    # The root okhttp 5.x and okio 3.x artifacts are Kotlin multiplatform stubs with no JVM classes,
+    # so depend on the -jvm ones. Keep okio-jvm at the version okhttp-jvm declares.
+    "com.squareup.okhttp3:okhttp-jvm:5.5.1": {"insecure": True},
+    "com.squareup.okio:okio-jvm:3.18.1": {"insecure": True},
     "com.squareup.moshi:moshi:1.15.2": {"insecure": True},
     "com.squareup.moshi:moshi-kotlin:1.15.2": {"insecure": True},
     "org.apache.maven:maven-artifact:%s" % MAVEN_LIBRARY_VERSION: {"insecure": True},

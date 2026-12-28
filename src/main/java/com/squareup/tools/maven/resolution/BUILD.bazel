@@ -19,7 +19,7 @@ kt_jvm_library(
     deps = [
         "@maven//com/squareup/moshi",
         "@maven//com/squareup/moshi:moshi-kotlin",
-        "@maven//com/squareup/okhttp3:okhttp",
+        "@maven//com/squareup/okhttp3:okhttp-jvm",
         "@maven//com/squareup/okio:okio-jvm",
         "@maven//org/apache/maven:maven-builder-support",
         "@maven//org/apache/maven:maven-model",
