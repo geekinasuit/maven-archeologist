@@ -9,6 +9,7 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Proxy.Type.HTTP
 import java.net.URI
+import java.net.URLDecoder
 import java.util.regex.Pattern
 import okhttp3.Authenticator
 import okhttp3.Credentials
@@ -33,8 +34,8 @@ object ProxyHelper {
 
         val protocol = matcher.group(1)!!
         // ignored wrapper group 2 is id and password together
-        val username = matcher.group(3)
-        val password = matcher.group(4)
+        val username = matcher.group(3)?.let(::percentDecode)
+        val password = matcher.group(4)?.let(::percentDecode)
         val hostname = matcher.group(5)!!
         val port = matcher.group(6)?.toInt() ?: if (isHttps(protocol)) 443 else 80
 
@@ -55,6 +56,14 @@ object ProxyHelper {
         ProxyConfig.Error("${e.message}: $proxyAddress")
       }
     } ?: NoProxy
+  }
+
+  /** Returns [text] as it is if it has a percent sign that doesn't start a valid escape. */
+  private fun percentDecode(text: String): String = try {
+    // URLDecoder is for form data, where a plus sign is a space. In a URL's login it's a plus sign.
+    URLDecoder.decode(text.replace("+", "%2B"), "UTF-8")
+  } catch (e: IllegalArgumentException) {
+    text
   }
 
   private fun isHttps(protocol: String?) = when (protocol) {

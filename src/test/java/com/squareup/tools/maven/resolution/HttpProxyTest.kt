@@ -67,6 +67,17 @@ class HttpProxyTest {
     assertThat(config.authenticator()).isNull()
   }
 
+  @Test fun testPercentEncodedLogin() {
+    fun passwordFrom(encoded: String) =
+      (ProxyHelper.createConfig("http://a%3Ab:$encoded@localhost:1") as ConfiguredProxy)
+        .also { assertThat(it.username).isEqualTo("a:b") }
+        .password
+    assertThat(passwordFrom("p%40ss")).isEqualTo("p@ss")
+    assertThat(passwordFrom("a+b")).isEqualTo("a+b")
+    assertThat(passwordFrom("100%")).isEqualTo("100%")
+    assertThat(passwordFrom("5%off")).isEqualTo("5%off")
+  }
+
   @Test fun testProxyLoginForHttp() {
     loginProxy { reply("200 OK", "hello") }.use { proxy ->
       proxy.get("http://repo.test/file").use { response ->
