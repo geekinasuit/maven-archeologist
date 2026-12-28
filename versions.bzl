@@ -31,17 +31,23 @@ LIBRARY_METADATA = metadata(
 
 # What language compliance levels are we configuring
 JAVA_LANGUAGE_LEVEL = "1.8"
-KOTLIN_LANGUAGE_LEVEL = "1.5"
+
+# The lowest level kotlinc 2.5.0 accepts (it warns that 2.2 is deprecated). It sets the metadata
+# version of the published classes, and so which Kotlin compilers can consume them.
+KOTLIN_LANGUAGE_LEVEL = "2.2"
 
 # What version of kotlin are we using. rules_kotlin (pinned in MODULE.bazel) supplies its default
-# kotlinc (1.9.23 for v1.9.6); this constant drives the kotlin-stdlib/kotlin-reflect maven
+# kotlinc (2.5.0 for v2.5.0); this constant drives the kotlin-stdlib/kotlin-reflect maven
 # coordinates below, which must match the compiler.
-KOTLIN_VERSION = "1.9.23"
+KOTLIN_VERSION = "2.5.0"
 
 MAVEN_LIBRARY_VERSION = "3.9.16"
 
 DIRECT_ARTIFACTS = {
-    "com.github.ajalt:clikt:2.6.0": {"insecure": True},
+    "com.github.ajalt:clikt:2.6.0": {
+        "insecure": True,
+        "exclude": ["org.jetbrains.kotlin:kotlin-stdlib-common"],  # no jar since Kotlin 2.x
+    },
     "com.google.truth:truth:1.0": {
         "insecure": True,
         "testonly": True,
@@ -52,10 +58,8 @@ DIRECT_ARTIFACTS = {
         "testonly": True,
         "exclude": ["com.google.guava:failureaccess", "com.google.guava:listenablefuture"],
     },
-    # okhttp 5.x and okio-jvm >= 3.10 are built with Kotlin 2.1 (they declare kotlin-stdlib
-    # 2.1.x); they wait for this repo's Kotlin toolchain to move to 2.x. okio 3.x's root `okio`
-    # artifact is a Kotlin multiplatform stub with no JVM classes, so depend on okio-jvm and keep
-    # the stub off the classpath.
+    # okio 3.x's root `okio` artifact is a Kotlin multiplatform stub with no JVM classes, so depend
+    # on okio-jvm and keep the stub off the classpath.
     "com.squareup.okhttp3:okhttp:4.12.1": {
         "insecure": True,
         "exclude": ["com.squareup.okio:okio"],
@@ -90,7 +94,6 @@ TRANSITIVE_ARTIFACTS = [
     "org.codehaus.plexus:plexus-interpolation:1.29",
     "org.codehaus.plexus:plexus-utils:3.6.1",
     "org.hamcrest:hamcrest-core:1.3",
-    "org.jetbrains.kotlin:kotlin-stdlib-common:%s" % KOTLIN_VERSION,
     "org.jetbrains.kotlin:kotlin-stdlib-jdk7:%s" % KOTLIN_VERSION,
     "org.jetbrains.kotlin:kotlin-stdlib-jdk8:%s" % KOTLIN_VERSION,
     "org.jetbrains.kotlin:kotlin-stdlib:%s" % KOTLIN_VERSION,

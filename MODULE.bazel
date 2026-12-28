@@ -11,11 +11,11 @@
 # the License.
 module(name = "maven_archeologist")
 
-bazel_dep(name = "rules_java", version = "8.14.0")
+bazel_dep(name = "rules_java", version = "9.3.0")
 
-# v1.9.6 is the last rules_kotlin 1.x release (see ARCH-002 for why not 2.x); its default kotlinc
-# is 1.9.23 (KOTLIN_VERSION in versions.bzl must match).
-bazel_dep(name = "rules_kotlin", version = "1.9.6")
+# rules_kotlin supplies the compiler: v2.5.0 defaults to kotlinc 2.5.0 (KOTLIN_VERSION in
+# versions.bzl must match).
+bazel_dep(name = "rules_kotlin", version = "2.5.0")
 
 # The geekinasuit fork of bazel_maven_repository has no tagged release or registry entry, so it is
 # pinned by commit. git_override only applies in the root module, which this always is: consumers

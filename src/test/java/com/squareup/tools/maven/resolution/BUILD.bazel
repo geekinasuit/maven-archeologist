@@ -53,10 +53,12 @@ kt_jvm_test(
 kt_jvm_test(
     name = "GradleModuleResolutionTest",
     srcs = ["GradleModuleResolutionTest.kt"],
-    associates = [":testlib"],
+    associates = [
+        ":testlib",
+        "//src/main/java/com/squareup/tools/maven/resolution",
+    ],
     test_class = "com.squareup.tools.maven.resolution.GradleModuleResolutionTest",
     deps = [
-        "//src/main/java/com/squareup/tools/maven/resolution",
         "@maven//com/google/truth",
         "@maven//junit",
     ],
@@ -76,10 +78,12 @@ kt_jvm_test(
 kt_jvm_test(
     name = "ResolutionTest",
     srcs = ["ResolutionTest.kt"],
-    associates = [":testlib"],
+    associates = [
+        ":testlib",
+        "//src/main/java/com/squareup/tools/maven/resolution",
+    ],
     test_class = "com.squareup.tools.maven.resolution.ResolutionTest",
     deps = [
-        "//src/main/java/com/squareup/tools/maven/resolution",
         "@maven//com/google/truth",
         "@maven//junit",
     ],
@@ -88,10 +92,9 @@ kt_jvm_test(
 kt_jvm_test(
     name = "HttpProxyTest",
     srcs = ["HttpProxyTest.kt"],
-    associates = [":testlib"],
+    associates = ["//src/main/java/com/squareup/tools/maven/resolution"],
     test_class = "com.squareup.tools.maven.resolution.HttpProxyTest",
     deps = [
-        "//src/main/java/com/squareup/tools/maven/resolution",
         "@maven//com/google/truth",
         "@maven//junit",
     ],
