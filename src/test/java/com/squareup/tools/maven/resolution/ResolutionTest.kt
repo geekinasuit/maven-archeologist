@@ -38,6 +38,10 @@ class ResolutionTest {
       <groupId>foo.bar</groupId><artifactId>orphan-parent</artifactId><version>1</version>
       <relativePath/>
     </parent>"""
+  private val bomImport = """<dependencyManagement><dependencies><dependency>
+      <groupId>foo.bar</groupId><artifactId>imported-bom</artifactId><version>1</version>
+      <type>pom</type><scope>import</scope>
+    </dependency></dependencies></dependencyManagement>"""
   private val cacheDir = Files.createTempDirectory("resolution-test-")
   private val repoId = "fake-repo"
   private val repoUrl = "fake://repo"
@@ -329,26 +333,45 @@ class ResolutionTest {
   }
 
   @Test fun testMissingImportedBomFails() {
-    val content = mutableMapOf<String, String>().fakePom(
-      "foo.bar:importer:1",
-      """<dependencyManagement><dependencies><dependency>
-           <groupId>foo.bar</groupId><artifactId>no-such-bom</artifactId><version>1</version>
-           <type>pom</type><scope>import</scope>
-         </dependency></dependencies></dependencyManagement>"""
-    )
+    val content = mutableMapOf<String, String>().fakePom("foo.bar:importer:1", bomImport)
     val (status, resolved) =
       resolverFor(content).resolve(resolver.artifactFor("foo.bar:importer:1"))
     assertThat(resolved).isNull()
     assertThat(status).isInstanceOf(FETCH_ERROR::class.java)
-    assertThat((status as FETCH_ERROR).error!!.message).contains("foo.bar:no-such-bom:1")
+    assertThat((status as FETCH_ERROR).error!!.message).contains("foo.bar:imported-bom:1")
   }
 
-  @Test fun testLenientInvalidParentHashResolves() {
+  @Test fun testExceptionFetchingParentFails() {
+    val content = mutableMapOf<String, String>().fakePom("foo.bar:orphan:1", orphanParent)
+    val artifact = resolver.artifactFor("foo.bar:orphan:1")
+    resolverFor(content).resolve(artifact) // Caches the artifact's own pom.
+    assertThat(artifact.pom.localFile.exists).isTrue()
+
+    val throwingFetcher = FakeFetcher(cacheDir) // Throws, as it knows no repositories.
+    val (status, resolved) =
+      ArtifactResolver(cacheDir = cacheDir, fetcher = throwingFetcher, repositories = repositories)
+        .resolve(artifact)
+    assertThat(resolved).isNull()
+    assertThat(status).isInstanceOf(FETCH_ERROR::class.java)
+    assertThat((status as FETCH_ERROR).error!!.message).contains("foo.bar:orphan-parent:1")
+  }
+
+  @Test fun testLenientInvalidParentHashIsReported() {
     val content = mutableMapOf<String, String>()
       .fakePom("foo.bar:orphan:1", orphanParent)
       .fakePom("foo.bar:orphan-parent:1", realHash = false)
     val (status, resolved) = resolverFor(content).resolve(resolver.artifactFor("foo.bar:orphan:1"))
-    assertThat(status).isInstanceOf(SUCCESSFUL::class.java)
+    assertThat(status).isInstanceOf(INVALID_HASH::class.java)
+    assertThat(resolved).isNotNull()
+  }
+
+  @Test fun testLenientInvalidImportedBomHashIsReported() {
+    val content = mutableMapOf<String, String>()
+      .fakePom("foo.bar:importer:1", bomImport)
+      .fakePom("foo.bar:imported-bom:1", realHash = false)
+    val (status, resolved) =
+      resolverFor(content).resolve(resolver.artifactFor("foo.bar:importer:1"))
+    assertThat(status).isInstanceOf(INVALID_HASH::class.java)
     assertThat(resolved).isNotNull()
   }
 

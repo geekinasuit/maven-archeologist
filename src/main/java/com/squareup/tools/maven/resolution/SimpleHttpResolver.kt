@@ -44,10 +44,12 @@ internal data class SimpleHttpResolver(
   private val fetcher: ArtifactFetcher, // Usually a HttpArtifactFetcher, but could be fake or file
   private val repositories: List<Repository> = mutableListOf(),
   private val suppressAddRepositoryWarnings: Boolean = false,
-  private val strictHashValidation: Boolean = false
+  private val strictHashValidation: Boolean = false,
+  /** Called when a POM fails hash validation, but is used because validation isn't strict. */
+  private val onInvalidHash: () -> Unit = {},
+  private val newRepos: MutableSet<Repository> = mutableSetOf() // Shared by copies, to warn once.
 ) : ModelResolver {
   private val modelCache: MutableMap<Artifact, ModelSource2> = mutableMapOf()
-  private val newRepos = mutableSetOf<Repository>()
 
   override fun addRepository(newRepo: Repository) {
     addRepository(newRepo, false)
@@ -77,9 +79,10 @@ internal data class SimpleHttpResolver(
   /** Fetches the artifact's POM, or throws, as [ModelResolver] requires, if it can't be used. */
   private fun resolve(artifact: Artifact): ModelSource2 {
     return modelCache.getOrPut(artifact) {
-      val status = fetcher.fetchPom(artifact.pom, repositories)
-      val usable = status is SUCCESSFUL || (status is INVALID_HASH && !strictHashValidation)
-      if (!usable) {
+      val status = fetcher.fetchFile(artifact.pom, repositories)
+      if (status is INVALID_HASH && !strictHashValidation) {
+        onInvalidHash()
+      } else if (status !is SUCCESSFUL) {
         throw UnresolvableModelException(
           "Could not fetch pom for ${artifact.coordinate}: ${status.describe()}",
           artifact.groupId,

@@ -139,7 +139,11 @@ class ArtifactResolver(
    *
    * If the returned result includes a non-null resolved artifact, the fetch status will be
    * either [FOUND_IN_CACHE] or [SUCCESSFUL.SUCCESSFULLY_FETCHED] or possibly an [INVALID_HASH]
-   * (if strict hash validation is disabled, as is the default)
+   * (if strict hash validation is disabled, as is the default). [INVALID_HASH] then means that the
+   * POM of the artifact, of a parent, or of an imported BOM failed validation but was used anyway.
+   *
+   * If a parent or imported BOM can't be used, the fetch status is always a [FETCH_ERROR], whatever
+   * the reason. Its error's message names the POM and gives the reason.
    */
   fun resolve(artifact: Artifact): ResolutionResult {
     if (artifact is ResolvedArtifact) return ResolutionResult(FOUND_IN_CACHE, artifact)
@@ -182,8 +186,9 @@ class ArtifactResolver(
       else -> NOT_FOUND
     }
 
+    var usedInvalidHash = pomResult is INVALID_HASH
     val modelResult = try {
-      resolveMavenModel(artifact.pom)
+      resolveMavenModel(artifact.pom, onInvalidHash = { usedInvalidHash = true })
     } catch (e: ModelBuildingException) {
       return ResolutionResult(
         FETCH_ERROR(message = "Error processing maven pom.", error = e),
@@ -203,7 +208,7 @@ class ArtifactResolver(
     }
 
     return ResolutionResult(
-      status = pomResult,
+      status = if (usedInvalidHash) INVALID_HASH else pomResult,
       artifact = ResolvedArtifact(
         modelResult.effectiveModel,
         gradleModel,
@@ -219,14 +224,16 @@ class ArtifactResolver(
     } else null
   }
 
-  private fun resolveMavenModel(pom: PomFile): ModelBuildingResult {
+  private fun resolveMavenModel(pom: PomFile, onInvalidHash: () -> Unit): ModelBuildingResult {
     val validator = DefaultModelValidator(DefaultModelVersionProcessor())
     val modelBuilder = modelBuilderFactory.newInstance()
       .setModelValidator(NoopEffectiveModelValidator(validator)) // we will validate it later.
 
     val req = DefaultModelBuildingRequest()
       .apply {
-        modelResolver = resolver
+        modelResolver =
+          if (resolver is SimpleHttpResolver) resolver.copy(onInvalidHash = onInvalidHash)
+          else resolver
         pomFile = pom.localFile.toFile()
         validationLevel = ModelBuildingRequest.VALIDATION_LEVEL_MINIMAL
         systemProperties = System.getProperties()
