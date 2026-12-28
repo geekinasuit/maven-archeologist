@@ -79,7 +79,11 @@ internal data class SimpleHttpResolver(
   /** Fetches the artifact's POM, or throws, as [ModelResolver] requires, if it can't be used. */
   private fun resolve(artifact: Artifact): ModelSource2 {
     return modelCache.getOrPut(artifact) {
-      val status = fetcher.fetchFile(artifact.pom, repositories)
+      val status = try {
+        fetcher.fetchPom(artifact.pom, repositories)
+      } catch (e: Exception) {
+        FETCH_ERROR(error = e)
+      }
       if (status is INVALID_HASH && !strictHashValidation) {
         onInvalidHash()
       } else if (status !is SUCCESSFUL) {
@@ -110,9 +114,10 @@ private fun FetchStatus.describe(): String = when (this) {
   is NOT_FOUND -> "not found in any repository"
   is INVALID_HASH -> "failed hash validation"
   is FETCH_ERROR -> listOfNotNull(
-    message ?: error ?: "fetch failed",
+    message,
+    error?.takeUnless { "${it.message}" in "$message" }, // Some messages already include it.
     responseCode?.takeIf { it > 0 }?.let { "response code $it" }
-  ).joinToString(", ")
+  ).joinToString(", ").ifEmpty { "fetch failed" }
   is ERROR -> errors.entries.joinToString("; ") { (id, status) -> "$id: ${status.describe()}" }
 }
 

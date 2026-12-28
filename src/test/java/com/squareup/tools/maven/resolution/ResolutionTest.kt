@@ -343,17 +343,32 @@ class ResolutionTest {
 
   @Test fun testExceptionFetchingParentFails() {
     val content = mutableMapOf<String, String>().fakePom("foo.bar:orphan:1", orphanParent)
-    val artifact = resolver.artifactFor("foo.bar:orphan:1")
-    resolverFor(content).resolve(artifact) // Caches the artifact's own pom.
-    assertThat(artifact.pom.localFile.exists).isTrue()
-
-    val throwingFetcher = FakeFetcher(cacheDir) // Throws, as it knows no repositories.
+    val fetcher = FakeFetcher(cacheDir, mapOf(repoId to content))
+    // Only parents and BOMs are fetched with fetchPom.
+    val throwingFetcher = object : ArtifactFetcher by fetcher {
+      override fun fetchPom(pom: PomFile, repositories: List<Repository>): FetchStatus =
+        throw IOException("fetcher on fire")
+    }
     val (status, resolved) =
       ArtifactResolver(cacheDir = cacheDir, fetcher = throwingFetcher, repositories = repositories)
-        .resolve(artifact)
+        .resolve(resolver.artifactFor("foo.bar:orphan:1"))
     assertThat(resolved).isNull()
     assertThat(status).isInstanceOf(FETCH_ERROR::class.java)
-    assertThat((status as FETCH_ERROR).error!!.message).contains("foo.bar:orphan-parent:1")
+    val message = (status as FETCH_ERROR).error!!.message
+    assertThat(message).contains("foo.bar:orphan-parent:1")
+    assertThat(message).contains("fetcher on fire")
+  }
+
+  @Test fun testParentFetchErrorGivesUnderlyingReason() {
+    val content = mutableMapOf<String, String>().fakePom("foo.bar:orphan:1", orphanParent)
+    val failures = mapOf(
+      "$repoUrl/foo/bar/orphan-parent/1/orphan-parent-1.pom" to
+        FETCH_ERROR(message = "Error fetching", error = IOException("disk full"))
+    )
+    val (status, _) =
+      resolverFor(content, failures).resolve(resolver.artifactFor("foo.bar:orphan:1"))
+    assertThat(status).isInstanceOf(FETCH_ERROR::class.java)
+    assertThat((status as FETCH_ERROR).error!!.message).contains("disk full")
   }
 
   @Test fun testLenientInvalidParentHashIsReported() {
