@@ -56,8 +56,15 @@ object ProxyHelper {
     else -> throw IllegalStateException("Invalid proxy protocol")
   }
 
-  fun createProxyingClientFromEnv(url: String): OkHttpClient {
-    val exemptResult = config.isExempt(url, getenv("no_proxy") ?: getenv("NO_PROXY"))
+  fun createProxyingClientFromEnv(url: String): OkHttpClient =
+    createProxyingClient(config, url, getenv("no_proxy") ?: getenv("NO_PROXY"))
+
+  internal fun createProxyingClient(
+    config: ProxyConfig,
+    url: String,
+    noProxyUrl: String?
+  ): OkHttpClient {
+    val exemptResult = config.isExempt(url, noProxyUrl)
     if (exemptResult is NotExempt) {
       val builder = rootClient.newBuilder()
       builder.proxy(exemptResult.proxy)
