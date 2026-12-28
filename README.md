@@ -69,6 +69,10 @@ Maven:
 > Note: This library relies on the maven core model API artifacts, as well as the Moshi json parser
 > and kotlin stdlib and reflect artifacts, as well as okio and okhttp3. It does not shade these
 > dependencies.
+>
+> It uses okhttp 5, whose JVM artifact is `com.squareup.okhttp3:okhttp-jvm`. If your Maven build also
+> brings in `com.squareup.okhttp3:okhttp` 4.x, exclude that one: Maven treats them as two different
+> libraries and would put both sets of the same classes on your classpath.
 
 ### Simplest Usage
 
