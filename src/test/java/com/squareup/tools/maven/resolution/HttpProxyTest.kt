@@ -4,7 +4,6 @@ import com.google.common.truth.Truth.assertThat
 import com.squareup.tools.maven.resolution.ProxyConfig.ConfiguredProxy
 import java.io.IOException
 import okhttp3.Credentials
-import okhttp3.Protocol.HTTP_1_1
 import okhttp3.Request
 import okhttp3.Response
 import org.junit.Assert.assertThrows
@@ -54,17 +53,22 @@ class HttpProxyTest {
   }
 
   @Test fun testAuthenticator() {
-    val config = ProxyHelper.createConfig("https://userid:password@www.myproxy.com")
+    val config = ProxyHelper.createConfig("http://userid:password@www.myproxy.com")
     assertThat(config.authenticator()).isNotNull()
   }
 
   @Test fun testNoAuthenticator() {
-    val config = ProxyHelper.createConfig("https://www.myproxy.com")
+    val config = ProxyHelper.createConfig("http://www.myproxy.com")
+    assertThat(config.authenticator()).isNull()
+  }
+
+  @Test fun testNoAuthenticatorForHttpsProxy() {
+    val config = ProxyHelper.createConfig("https://userid:password@www.myproxy.com")
     assertThat(config.authenticator()).isNull()
   }
 
   @Test fun testProxyLoginForHttp() {
-    FakeProxy { if (LOGIN in it) reply("200 OK", "hello") else reply(LOGIN_REQUIRED) }.use { proxy ->
+    loginProxy { reply("200 OK", "hello") }.use { proxy ->
       proxy.get("http://repo.test/file").use { response ->
         assertThat(response.code).isEqualTo(200)
         assertThat(response.body.string()).isEqualTo("hello")
@@ -73,49 +77,81 @@ class HttpProxyTest {
   }
 
   @Test fun testProxyLoginForHttps() {
-    // Refuses the tunnel once logged in, as there is no TLS server here to connect it to.
-    FakeProxy { reply(if (LOGIN in it) "502 Bad Gateway" else LOGIN_REQUIRED) }.use { proxy ->
-      assertThrows(IOException::class.java) { proxy.get("https://repo.test/file") }
-      assertThat(proxy.requests.last()).startsWith("CONNECT repo.test:443 ")
-      assertThat(proxy.requests.last()).contains(LOGIN)
+    httpsRepository { reply("200 OK", "hello") }.use { repository ->
+      loginProxy(repository).use { proxy ->
+        proxy.get("https://repo.test/file").use { response ->
+          assertThat(response.code).isEqualTo(200)
+          assertThat(response.body.string()).isEqualTo("hello")
+        }
+        assertThat(proxy.requests.last()).startsWith("CONNECT repo.test:443 ")
+      }
+      assertThat(repository.requests.single()).doesNotContain("Proxy-Authorization")
     }
   }
 
   @Test fun testRejectedProxyLoginIsNotRetried() {
-    FakeProxy { reply(LOGIN_REQUIRED) }.use { proxy ->
+    FakeHttpServer { reply(PROXY_WANTS_LOGIN) }.use { proxy ->
       proxy.get("http://repo.test/file").use { assertThat(it.code).isEqualTo(407) }
       assertThat(proxy.requests.count { LOGIN in it }).isEqualTo(1)
     }
-    FakeProxy { reply(LOGIN_REQUIRED) }.use { proxy ->
+    FakeHttpServer { reply(PROXY_WANTS_LOGIN) }.use { proxy ->
       assertThrows(IOException::class.java) { proxy.get("https://repo.test/file") }
       assertThat(proxy.requests.count { LOGIN in it }).isEqualTo(1)
     }
   }
 
-  @Test fun testProxyLoginIsNotSentWhenRepositoryWantsLogin() {
-    FakeProxy { reply("401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"repo\"") }.use { proxy ->
-      proxy.get("http://repo.test/file").use { assertThat(it.code).isEqualTo(401) }
-      assertThat(proxy.requests).hasSize(1)
-      assertThat(proxy.requests.single()).doesNotContain("Proxy-Authorization")
+  @Test fun testRepositoryWantingLoginIsNotSentProxyLogin() {
+    httpsRepository { reply(REPOSITORY_WANTS_LOGIN) }.use { repository ->
+      loginProxy(repository).use { proxy ->
+        proxy.get("https://repo.test/file").use { assertThat(it.code).isEqualTo(401) }
+      }
+      assertThat(repository.requests).hasSize(1)
+      assertThat(repository.requests.single()).doesNotContain("Proxy-Authorization")
     }
   }
 
-  @Test fun testProxyLoginIsNotSentThroughHttpsTunnel() {
-    val authenticator = ProxyHelper.createConfig("http://user:fake@127.0.0.1:1").authenticator()!!
-    fun answerTo(request: Request) = authenticator.authenticate(
-      null,
-      Response.Builder().request(request).protocol(HTTP_1_1).code(407).message("").build()
-    )
-    val get = Request.Builder().url("https://repo.test/file").build()
-    val connect = Request.Builder().url("https://repo.test/").method("CONNECT", null).build()
-    // Only the repository can answer a GET for an https URL; the proxy only ever sees the CONNECT.
-    assertThat(answerTo(get)).isNull()
-    assertThat(answerTo(connect)!!.header("Proxy-Authorization")).isNotNull()
+  @Test fun testRepositoryPosingAsProxyIsNotSentProxyLogin() {
+    httpsRepository { reply(PROXY_WANTS_LOGIN) }.use { repository ->
+      loginProxy(repository).use { proxy ->
+        proxy.get("https://repo.test/file").use { assertThat(it.code).isEqualTo(407) }
+      }
+      repository.requests.forEach { assertThat(it).doesNotContain("Proxy-Authorization") }
+    }
   }
 
-  private fun FakeProxy.get(url: String): Response {
+  @Test fun testRedirectToHttpsRepositoryDropsProxyLogin() {
+    httpsRepository { reply("200 OK", "hello") }.use { repository ->
+      loginProxy(repository) { reply("302 Found\r\nLocation: https://repo.test/file") }.use { proxy ->
+        proxy.get("http://repo.test/file").use { assertThat(it.code).isEqualTo(200) }
+      }
+      assertThat(repository.requests.single()).doesNotContain("Proxy-Authorization")
+    }
+  }
+
+  private fun httpsRepository(respond: (String) -> String) =
+    FakeHttpServer(sockets = TLS.context.serverSocketFactory, respond = respond)
+
+  /**
+   * A proxy that insists on [LOGIN]. After that it tunnels each CONNECT to [repository], and answers
+   * any other request, which is for an http URL, with [respond].
+   */
+  private fun loginProxy(
+    repository: FakeHttpServer? = null,
+    respond: (String) -> String = { reply("500 Not expected") }
+  ) = FakeHttpServer(tunnelTo = repository) { request ->
+    when {
+      LOGIN !in request -> reply(PROXY_WANTS_LOGIN)
+      request.startsWith("CONNECT ") -> "HTTP/1.1 200 Connection established\r\n\r\n"
+      else -> respond(request)
+    }
+  }
+
+  private fun FakeHttpServer.get(url: String): Response {
     val config = ProxyHelper.createConfig("http://user:fake@127.0.0.1:$port")
-    val client = ProxyHelper.createProxyingClient(config, url, noProxyUrl = null)
+    val client = ProxyHelper.createProxyingClient(config, url, noProxyUrl = null).newBuilder()
+      .sslSocketFactory(TLS.context.socketFactory, TLS.trustManager)
+      .hostnameVerifier { _, _ -> true }
+      .build()
     return client.newCall(Request.Builder().url(url).build()).execute()
   }
 
@@ -123,8 +159,11 @@ class HttpProxyTest {
     "HTTP/1.1 $statusAndHeaders\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
 
   private companion object {
+    val TLS by lazy { FakeTls() }
     val LOGIN = "Proxy-Authorization: ${Credentials.basic("user", "fake")}"
-    const val LOGIN_REQUIRED =
+    const val PROXY_WANTS_LOGIN =
       "407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"proxy\""
+    const val REPOSITORY_WANTS_LOGIN =
+      "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"repository\""
   }
 }

@@ -12,6 +12,7 @@ import java.net.URI
 import java.util.regex.Pattern
 import okhttp3.Authenticator
 import okhttp3.Credentials
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -39,6 +40,12 @@ object ProxyHelper {
 
         if (username != null && password == null) {
           throw IllegalStateException("No password given for proxy")
+        }
+        if (username != null && isHttps(protocol)) {
+          warn {
+            "Not sending the login for proxy $hostname:$port, as encrypted connections to a proxy " +
+              "are not supported. If the proxy accepts unencrypted ones, use an http:// address."
+          }
         }
 
         ConfiguredProxy(protocol, username, password, hostname, port)
@@ -68,10 +75,27 @@ object ProxyHelper {
     if (exemptResult is NotExempt) {
       val builder = rootClient.newBuilder()
       builder.proxy(exemptResult.proxy)
-      config.authenticator()?.let { builder.proxyAuthenticator(it) }
+      config.authenticator()?.let {
+        builder.proxyAuthenticator(it)
+        builder.addNetworkInterceptor(::withoutProxyLoginInTunnel)
+      }
       return builder.build()
     }
     return rootClient
+  }
+
+  /**
+   * Keeps the proxy's login from the repository. The proxy gets the login for an https URL in the
+   * CONNECT, which interceptors don't see. Any https request they do see goes through the tunnel to
+   * the repository, and may have been given the login by a redirect from http, or by a 407 that the
+   * repository sent.
+   */
+  private fun withoutProxyLoginInTunnel(chain: Interceptor.Chain): Response {
+    val request = chain.request()
+    return chain.proceed(
+      if (request.isHttps) request.newBuilder().removeHeader("Proxy-Authorization").build()
+      else request
+    )
   }
 }
 
@@ -122,15 +146,13 @@ sealed class ProxyConfig {
       return NotExempt(Proxy(HTTP, InetSocketAddress(hostname, port)))
     }
 
+    /** Null for an https proxy: the connection to it isn't encrypted, so the login would leak. */
     override fun authenticator(): Authenticator? =
-      if (username != null && password != null) {
+      if (username != null && password != null && protocol != "https") {
         info { "Setting proxy configuration for $this" }
         object : Authenticator {
           override fun authenticate(route: Route?, response: Response): Request? {
             val request = response.request
-            // For https URLs the proxy only sees the CONNECT. Any other request goes through the
-            // tunnel to the repository, which must not be able to ask for the proxy's login.
-            if (request.isHttps && request.method != "CONNECT") return null
             // The proxy has already rejected this login, so sending it again won't help.
             if (request.header("Proxy-Authorization") != null) return null
             return request
