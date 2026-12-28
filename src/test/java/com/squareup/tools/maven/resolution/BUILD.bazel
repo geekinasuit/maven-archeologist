@@ -92,10 +92,14 @@ kt_jvm_test(
 kt_jvm_test(
     name = "HttpProxyTest",
     srcs = ["HttpProxyTest.kt"],
-    associates = ["//src/main/java/com/squareup/tools/maven/resolution"],
+    associates = [
+        ":testlib",
+        "//src/main/java/com/squareup/tools/maven/resolution",
+    ],
     test_class = "com.squareup.tools.maven.resolution.HttpProxyTest",
     deps = [
         "@maven//com/google/truth",
+        "@maven//com/squareup/okhttp3:okhttp-jvm",
         "@maven//junit",
     ],
 )

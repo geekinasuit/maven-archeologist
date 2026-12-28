@@ -68,7 +68,7 @@ object ProxyHelper {
     if (exemptResult is NotExempt) {
       val builder = rootClient.newBuilder()
       builder.proxy(exemptResult.proxy)
-      config.authenticator()?.let { builder.authenticator(it) }
+      config.authenticator()?.let { builder.proxyAuthenticator(it) }
       return builder.build()
     }
     return rootClient
@@ -127,7 +127,13 @@ sealed class ProxyConfig {
         info { "Setting proxy configuration for $this" }
         object : Authenticator {
           override fun authenticate(route: Route?, response: Response): Request? {
-            return response.request
+            val request = response.request
+            // For https URLs the proxy only sees the CONNECT. Any other request goes through the
+            // tunnel to the repository, which must not be able to ask for the proxy's login.
+            if (request.isHttps && request.method != "CONNECT") return null
+            // The proxy has already rejected this login, so sending it again won't help.
+            if (request.header("Proxy-Authorization") != null) return null
+            return request
               .newBuilder()
               .header("Proxy-Authorization", Credentials.basic(username, password))
               .build()
