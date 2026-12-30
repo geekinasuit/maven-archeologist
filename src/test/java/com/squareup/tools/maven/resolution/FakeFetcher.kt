@@ -27,7 +27,9 @@ import org.apache.maven.model.Repository
 
 internal class FakeFetcher(
   cacheDir: Path,
-  val repositoriesContent: Map<String, Map<String, String>> = mapOf()
+  val repositoriesContent: Map<String, Map<String, String>> = mapOf(),
+  /** Statuses to return for specific URLs, in place of any content. */
+  private val failures: Map<String, RepositoryFetchStatus> = mapOf()
 ) : AbstractArtifactFetcher(cacheDir) {
   private val callCounter = AtomicInteger()
   val count get() = callCounter.get()
@@ -41,6 +43,7 @@ internal class FakeFetcher(
       throw IllegalStateException("Repository ${repository.id} is not registered in this fetcher.")
     }
     val url = "${repository.url}/$path"
+    failures[url]?.let { return it }
     val fileContent = content.getOrElse(url) { return NOT_FOUND }
     val localFile = cacheDir.resolve(path)
     Files.createDirectories(localFile.parent)

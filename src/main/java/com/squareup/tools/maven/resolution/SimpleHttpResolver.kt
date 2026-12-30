@@ -15,12 +15,17 @@
  */
 package com.squareup.tools.maven.resolution
 
+import com.squareup.tools.maven.resolution.FetchStatus.ERROR
+import com.squareup.tools.maven.resolution.FetchStatus.INVALID_HASH
+import com.squareup.tools.maven.resolution.FetchStatus.RepositoryFetchStatus.FETCH_ERROR
+import com.squareup.tools.maven.resolution.FetchStatus.RepositoryFetchStatus.NOT_FOUND
 import com.squareup.tools.maven.resolution.FetchStatus.RepositoryFetchStatus.SUCCESSFUL
 import org.apache.maven.model.Dependency
 import org.apache.maven.model.Parent
 import org.apache.maven.model.Repository
 import org.apache.maven.model.building.ModelSource2
 import org.apache.maven.model.resolution.ModelResolver
+import org.apache.maven.model.resolution.UnresolvableModelException
 import java.io.InputStream
 import java.net.URI
 import java.nio.file.Files
@@ -38,10 +43,13 @@ internal data class SimpleHttpResolver(
   private val cacheDir: Path,
   private val fetcher: ArtifactFetcher, // Usually a HttpArtifactFetcher, but could be fake or file
   private val repositories: List<Repository> = mutableListOf(),
-  private val suppressAddRepositoryWarnings: Boolean = false
+  private val suppressAddRepositoryWarnings: Boolean = false,
+  private val strictHashValidation: Boolean = false,
+  /** Called when a POM fails hash validation, but is used because validation isn't strict. */
+  private val onInvalidHash: () -> Unit = {},
+  private val newRepos: MutableSet<Repository> = mutableSetOf() // Shared by copies, to warn once.
 ) : ModelResolver {
-  private val modelCache: MutableMap<Artifact, FileModelSource?> = mutableMapOf()
-  private val newRepos = mutableSetOf<Repository>()
+  private val modelCache: MutableMap<Artifact, ModelSource2> = mutableMapOf()
 
   override fun addRepository(newRepo: Repository) {
     addRepository(newRepo, false)
@@ -68,21 +76,55 @@ internal data class SimpleHttpResolver(
       repositories = mutableListOf<Repository>().apply { addAll(repositories) }
   )
 
-  private fun resolve(artifact: Artifact): FileModelSource? {
+  /** Fetches the artifact's POM, or throws, as [ModelResolver] requires, if it can't be used. */
+  private fun resolve(artifact: Artifact): ModelSource2 {
     return modelCache.getOrPut(artifact) {
-      val fetched = fetcher.fetchPom(artifact.pom, repositories)
-      if (fetched is SUCCESSFUL) FileModelSource(artifact.pom.localFile) else null
+      val status = try {
+        fetcher.fetchPom(artifact.pom, repositories)
+      } catch (e: Exception) {
+        FETCH_ERROR(error = e)
+      }
+      if (status is INVALID_HASH && !strictHashValidation) {
+        onInvalidHash()
+      } else if (status !is SUCCESSFUL) {
+        throw UnresolvableModelException(
+          "Could not fetch pom for ${artifact.coordinate}: ${status.describe()}",
+          artifact.groupId,
+          artifact.artifactId,
+          artifact.version,
+          status.cause()
+        )
+      }
+      FileModelSource(artifact.pom.localFile)
     }
   }
 
-  override fun resolveModel(groupId: String, artifactId: String, version: String): ModelSource2? =
+  override fun resolveModel(groupId: String, artifactId: String, version: String): ModelSource2 =
     resolve(Artifact(groupId, artifactId, version, cacheDir))
 
-  override fun resolveModel(parent: Parent): ModelSource2? =
+  override fun resolveModel(parent: Parent): ModelSource2 =
     resolve(Artifact(parent.groupId, parent.artifactId, parent.version, cacheDir))
 
-  override fun resolveModel(dependency: Dependency): ModelSource2? =
+  override fun resolveModel(dependency: Dependency): ModelSource2 =
     resolve(Artifact(dependency.groupId, dependency.artifactId, dependency.version, cacheDir))
+}
+
+private fun FetchStatus.describe(): String = when (this) {
+  is SUCCESSFUL -> "fetched"
+  is NOT_FOUND -> "not found in any repository"
+  is INVALID_HASH -> "failed hash validation"
+  is FETCH_ERROR -> listOfNotNull(
+    message,
+    error,
+    responseCode?.takeIf { it > 0 }?.let { "response code $it" }
+  ).joinToString(", ").ifEmpty { "fetch failed" }
+  is ERROR -> errors.entries.joinToString("; ") { (id, status) -> "$id: ${status.describe()}" }
+}
+
+private fun FetchStatus.cause(): Throwable? = when (this) {
+  is FETCH_ERROR -> error
+  is ERROR -> errors.values.firstNotNullOfOrNull { it.cause() }
+  else -> null
 }
 
 /**
