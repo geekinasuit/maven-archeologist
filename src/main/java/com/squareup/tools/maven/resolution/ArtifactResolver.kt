@@ -302,9 +302,10 @@ class ArtifactResolver(
    * The result is a [Triple<Path, Path, Path?>] with the first item being the local path to the
    * pom, the second being the local path to the artifact file, and the third being the path to
    * the source jar (if it exists, otherwise null)). This version throws an IOException if
-   * the download fails (either for the pom or the artifact), or if the downloaded files fail hash
-   * validation.  This will NOT fail if the -sources.jar is not successfully downloaded, but will
-   * rather return SUCCESSFUL with a null entry
+   * the download fails (either for the pom or the artifact), or if the artifact, its pom, a parent
+   * or an imported BOM fails hash validation when it is downloaded, whether or not strict hash
+   * validation is enabled. This will NOT fail if the -sources.jar is not successfully downloaded,
+   * but will rather return SUCCESSFUL with a null entry
    */
   @Throws(IOException::class)
   fun download(coordinate: String, downloadSources: Boolean = false): SimpleDownloadResult {
@@ -312,6 +313,11 @@ class ArtifactResolver(
     val resolution = resolve(artifact)
     val resolvedArtifact = resolution.artifact
         ?: throw IOException("Could not resolve pom file for $coordinate: ${resolution.status}")
+    if (resolution.status is INVALID_HASH) {
+      throw IOException(
+        "Could not download $coordinate: its pom, or a parent or BOM that it uses, failed hash validation"
+      )
+    }
     val status = downloadArtifact(resolvedArtifact)
     val sourcesStatus = if (downloadSources) downloadSources(resolvedArtifact) else null
     if (status is SUCCESSFUL)
