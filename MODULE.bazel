@@ -23,7 +23,7 @@ bazel_dep(name = "rules_kotlin", version = "2.5.0")
 bazel_dep(name = "maven_repository_rules", version = "0.0.0")
 git_override(
     module_name = "maven_repository_rules",
-    commit = "d7119614be04b0675b5459c4d91919ca579a82d3",
+    commit = "750adfdf2e979ffa3ad4033db8efd42361a49e62",
     remote = "https://github.com/geekinasuit/bazel_maven_repository.git",
 )
 
