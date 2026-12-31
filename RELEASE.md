@@ -25,8 +25,8 @@ Preconditions:
      - `scripts/deploy.main.kts` signs with `gpg --batch`, which fails fast rather than prompting
        if it can't reach a usable passphrase. Prime the gpg-agent by signing something
        interactively once beforehand, or use a key with no passphrase / an unlocked agent.
-  4. gpg, bazelisk, java, kotlin, `jj`, and `gh` installed — the usual preconditions for working
-     in this repo at all (see AGENTS.md §VCS), not release-specific.
+  4. gpg, bazelisk, java (21 or later), kotlin, `jj`, and `gh` installed — the usual
+     preconditions for working in this repo at all (see AGENTS.md §VCS), not release-specific.
 
 Steps:
 
