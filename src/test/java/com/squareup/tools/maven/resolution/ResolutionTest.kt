@@ -576,6 +576,31 @@ class ResolutionTest {
     assertThat(e.message).contains("Could not resolve pom file for foo.bar:bar:9")
   }
 
+  @Test fun testSimpleDownloadInvalidPomHashFails() {
+    val content = mutableMapOf<String, String>().fakePom("foo.bar:lonely:1", realHash = false)
+    assertDownloadFailsHashValidation(content, "foo.bar:lonely:1")
+  }
+
+  @Test fun testSimpleDownloadInvalidParentHashFails() {
+    val content = mutableMapOf<String, String>()
+      .fakePom("foo.bar:orphan:1", orphanParent)
+      .fakePom("foo.bar:orphan-parent:1", realHash = false)
+    assertDownloadFailsHashValidation(content, "foo.bar:orphan:1")
+  }
+
+  @Test fun testSimpleDownloadInvalidImportedBomHashFails() {
+    val content = mutableMapOf<String, String>()
+      .fakePom("foo.bar:importer:1", bomImport)
+      .fakePom("foo.bar:imported-bom:1", realHash = false)
+    assertDownloadFailsHashValidation(content, "foo.bar:importer:1")
+  }
+
+  private fun assertDownloadFailsHashValidation(content: Map<String, String>, coordinate: String) {
+    val e = assertThrows(IOException::class.java) { resolverFor(content).download(coordinate, false) }
+    assertThat(e.message).contains(coordinate)
+    assertThat(e.message).contains("hash validation")
+  }
+
   @Test fun testSimpleDownloadNoSources() {
     val (pom, file, sources) = resolver.download("foo.bar:baz:2", true)
     assertThat(pom.toString()).isEqualTo("$cacheDir/foo/bar/baz/2/baz-2.pom")
