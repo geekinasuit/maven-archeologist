@@ -45,8 +45,8 @@ internal data class SimpleHttpResolver(
   private val repositories: List<Repository> = mutableListOf(),
   private val suppressAddRepositoryWarnings: Boolean = false,
   private val strictHashValidation: Boolean = false,
-  /** Called when a POM fails hash validation, but is used because validation isn't strict. */
-  private val onInvalidHash: () -> Unit = {},
+  /** Called when a POM fails hash validation, whether or not it is used anyway. */
+  private val onInvalidHash: (PomFile) -> Unit = {},
   private val newRepos: MutableSet<Repository> = mutableSetOf() // Shared by copies, to warn once.
 ) : ModelResolver {
   private val modelCache: MutableMap<Artifact, ModelSource2> = mutableMapOf()
@@ -84,9 +84,8 @@ internal data class SimpleHttpResolver(
       } catch (e: Exception) {
         FETCH_ERROR(error = e)
       }
-      if (status is INVALID_HASH && !strictHashValidation) {
-        onInvalidHash()
-      } else if (status !is SUCCESSFUL) {
+      if (status is INVALID_HASH) onInvalidHash(artifact.pom)
+      if (status !is SUCCESSFUL && (status !is INVALID_HASH || strictHashValidation)) {
         throw UnresolvableModelException(
           "Could not fetch pom for ${artifact.coordinate}: ${status.describe()}",
           artifact.groupId,
