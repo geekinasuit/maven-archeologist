@@ -620,12 +620,16 @@ class ResolutionTest {
     assertDownloadKeepsFailing(content, "foo.bar:orphan:1", "orphan-1.pom")
   }
 
-  @Test fun testSimpleDownloadDeletesInvalidPomWhenModuleCannotBeParsed() {
-    val content = mutableMapOf<String, String>().fakeJar()
-      .withBadHash("jarred-1.pom")
-      .withBadHash("jarred-1.module")
-    content[content.keys.single { it.endsWith("jarred-1.module") }] = "{}"
-    assertThrows(Exception::class.java) { resolverFor(content).download("foo.bar:jarred:1", false) }
+  @Test fun testSimpleDownloadDeletesInvalidPomWhenResolveThrows() {
+    val content = mutableMapOf<String, String>().fakeJar().withBadHash("jarred-1.pom")
+    val throwingResolver = ArtifactResolver(
+      cacheDir = cacheDir,
+      fetcher = FakeFetcher(cacheDir, mapOf(repoId to content)),
+      repositories = repositories
+    ) { throw IllegalStateException("interceptor on fire") }
+    assertThrows(IllegalStateException::class.java) {
+      throwingResolver.download("foo.bar:jarred:1", false)
+    }
     assertThat(resolver.artifactFor("foo.bar:jarred:1").pom.localFile.exists).isFalse()
   }
 

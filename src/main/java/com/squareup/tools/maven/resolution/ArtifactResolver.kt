@@ -282,10 +282,7 @@ class ArtifactResolver(
    * repository if one is configured.) With strict hash validation, it is deleted if it was downloaded
    * and failed validation.
    */
-  fun downloadArtifact(artifact: ResolvedArtifact): FetchStatus {
-    info { "Fetching ${artifact.coordinate}" }
-    return fetchArtifactFile(artifact.main)
-  }
+  fun downloadArtifact(artifact: ResolvedArtifact): FetchStatus = fetchArtifactFile(artifact.main)
 
   /**
    * Downloads the artifact sources file, and returns a fetch status to indicate its success.
@@ -295,10 +292,7 @@ class ArtifactResolver(
    * repository if one is configured.) With strict hash validation, it is deleted if it was downloaded
    * and failed validation.
    */
-  fun downloadSources(artifact: ResolvedArtifact): FetchStatus {
-    info { "Fetching ${artifact.coordinate} sources" }
-    return fetchArtifactFile(artifact.sources)
-  }
+  fun downloadSources(artifact: ResolvedArtifact): FetchStatus = fetchArtifactFile(artifact.sources)
 
   /**
    * Downloads the artifact sources file, and returns a fetch status to indicate its success.
@@ -310,9 +304,13 @@ class ArtifactResolver(
    */
   fun downloadSubArtifact(subArtifact: ClassifiedFile): FetchStatus = fetchArtifactFile(subArtifact)
 
-  private fun fetchArtifactFile(file: FileSpec): FetchStatus {
+  private fun fetchArtifactFile(
+    file: FileSpec,
+    deleteInvalid: Boolean = strictHashValidation
+  ): FetchStatus {
+    info { "Fetching ${file.path}" }
     val status = fetcher.fetchFile(file, repositories = repositories)
-    if (status is INVALID_HASH && strictHashValidation) file.deleteFromCache()
+    if (status is INVALID_HASH && deleteInvalid) file.deleteFromCache()
     return status
   }
 
@@ -361,13 +359,12 @@ class ArtifactResolver(
     }
     val resolvedArtifact = resolution.artifact
         ?: throw IOException("Could not resolve pom file for $coordinate: ${resolution.status}")
-    val status = downloadArtifact(resolvedArtifact)
+    val status = fetchArtifactFile(resolvedArtifact.main, deleteInvalid = true)
     if (status is INVALID_HASH) {
-      resolvedArtifact.main.deleteFromCache()
       throw invalidHashException(coordinate, listOf(resolvedArtifact.main))
     }
-    val sourcesStatus = if (downloadSources) downloadSources(resolvedArtifact) else null
-    if (sourcesStatus is INVALID_HASH) resolvedArtifact.sources.deleteFromCache()
+    val sourcesStatus =
+      if (downloadSources) fetchArtifactFile(resolvedArtifact.sources, deleteInvalid = true) else null
     if (status is SUCCESSFUL)
       return SimpleDownloadResult(
         pom = resolvedArtifact.pom.localFile,
