@@ -145,11 +145,18 @@ class ArtifactResolver(
    * If a parent or imported BOM can't be used, the fetch status is always a [FETCH_ERROR], whatever
    * the reason. Its error's message names the POM and gives the reason.
    */
-  fun resolve(artifact: Artifact): ResolutionResult {
+  fun resolve(artifact: Artifact): ResolutionResult = resolve(artifact, mutableListOf())
+
+  /** Resolves [artifact], adding to [invalidPoms] each POM that failed hash validation. */
+  private fun resolve(
+    artifact: Artifact,
+    invalidPoms: MutableCollection<PomFile>
+  ): ResolutionResult {
     if (artifact is ResolvedArtifact) return ResolutionResult(FOUND_IN_CACHE, artifact)
 
     info { "Fetching ${artifact.coordinate}" }
     val pomResult = fetcher.fetchFile(artifact.pom, repositories = repositories)
+    if (pomResult is INVALID_HASH) invalidPoms.add(artifact.pom)
 
     when (pomResult) {
       is ERROR -> return ResolutionResult(pomResult, null)
@@ -186,9 +193,8 @@ class ArtifactResolver(
       else -> NOT_FOUND
     }
 
-    var usedInvalidHash = pomResult is INVALID_HASH
     val modelResult = try {
-      resolveMavenModel(artifact.pom, onInvalidHash = { usedInvalidHash = true })
+      resolveMavenModel(artifact.pom, onInvalidHash = { invalidPoms.add(it) })
     } catch (e: ModelBuildingException) {
       return ResolutionResult(
         FETCH_ERROR(message = "Error processing maven pom.", error = e),
@@ -208,7 +214,7 @@ class ArtifactResolver(
     }
 
     return ResolutionResult(
-      status = if (usedInvalidHash) INVALID_HASH else pomResult,
+      status = if (invalidPoms.isNotEmpty()) INVALID_HASH else pomResult,
       artifact = ResolvedArtifact(
         modelResult.effectiveModel,
         gradleModel,
@@ -224,7 +230,10 @@ class ArtifactResolver(
     } else null
   }
 
-  private fun resolveMavenModel(pom: PomFile, onInvalidHash: () -> Unit): ModelBuildingResult {
+  private fun resolveMavenModel(
+    pom: PomFile,
+    onInvalidHash: (PomFile) -> Unit
+  ): ModelBuildingResult {
     val validator = DefaultModelValidator(DefaultModelVersionProcessor())
     val modelBuilder = modelBuilderFactory.newInstance()
       .setModelValidator(NoopEffectiveModelValidator(validator)) // we will validate it later.
