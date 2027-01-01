@@ -15,6 +15,7 @@
  */
 package com.squareup.tools.maven.resolution
 
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -46,6 +47,20 @@ internal fun validateHash(localFile: Path, algorithm: String, file: Path, hashFu
     (calculatedHash == hash).also { matched ->
       if (!matched)
         warn { "$algorithm failed on $localFile: found $calculatedHash but $file contained $hash" }
+    }
+  }
+}
+
+/**
+ * Deletes this file and its hash files from the local cache, so that the next request fetches and
+ * validates it again. Files found in the cache are not validated.
+ */
+internal fun FileSpec.deleteFromCache() {
+  for (file in listOf(localFile, localFile.sha1File, localFile.md5File)) {
+    try {
+      Files.deleteIfExists(file)
+    } catch (e: IOException) {
+      warn { "Could not delete $file from the cache: $e" }
     }
   }
 }

@@ -486,7 +486,7 @@ class ResolutionTest {
     val artifact = fakeResolver.artifactFor("foo.bar:bar:1")
     assertThat(artifact.pom.localFile.exists).isFalse()
     val (status, resolved) = fakeResolver.resolve(artifact)
-    assertThat(artifact.pom.localFile.exists).isTrue()
+    assertThat(artifact.pom.localFile.exists).isFalse()
     assertThat(status).isInstanceOf(INVALID_HASH::class.java)
     assertThat(resolved).isNull()
   }
@@ -578,28 +578,162 @@ class ResolutionTest {
 
   @Test fun testSimpleDownloadInvalidPomHashFails() {
     val content = mutableMapOf<String, String>().fakePom("foo.bar:lonely:1", realHash = false)
-    assertDownloadFailsHashValidation(content, "foo.bar:lonely:1")
+    assertDownloadKeepsFailing(content, "foo.bar:lonely:1", "lonely-1.pom")
   }
 
   @Test fun testSimpleDownloadInvalidParentHashFails() {
     val content = mutableMapOf<String, String>()
       .fakePom("foo.bar:orphan:1", orphanParent)
       .fakePom("foo.bar:orphan-parent:1", realHash = false)
-    assertDownloadFailsHashValidation(content, "foo.bar:orphan:1")
+    assertDownloadKeepsFailing(content, "foo.bar:orphan:1", "orphan-parent-1.pom")
   }
 
   @Test fun testSimpleDownloadInvalidImportedBomHashFails() {
     val content = mutableMapOf<String, String>()
       .fakePom("foo.bar:importer:1", bomImport)
       .fakePom("foo.bar:imported-bom:1", realHash = false)
-    assertDownloadFailsHashValidation(content, "foo.bar:importer:1")
+    assertDownloadKeepsFailing(content, "foo.bar:importer:1", "imported-bom-1.pom")
   }
 
-  private fun assertDownloadFailsHashValidation(content: Map<String, String>, coordinate: String) {
-    val e = assertThrows(IOException::class.java) { resolverFor(content).download(coordinate, false) }
-    assertThat(e.message).contains(coordinate)
-    assertThat(e.message).contains("hash validation")
+  @Test fun testSimpleDownloadInvalidMainHashFails() {
+    val content = mutableMapOf<String, String>().fakeJar().withBadHash("jarred-1.jar")
+    assertDownloadKeepsFailing(content, "foo.bar:jarred:1", "jarred-1.jar")
   }
+
+  @Test fun testSimpleDownloadInvalidSourcesHashGivesNoSources() {
+    val content = mutableMapOf<String, String>().fakeJar().withBadHash("jarred-1-sources.jar")
+    repeat(2) {
+      val (_, main, sources) = resolverFor(content).download("foo.bar:jarred:1", true)
+      assertThat(main.exists).isTrue()
+      assertThat(sources).isNull()
+    }
+  }
+
+  @Test fun testSimpleDownloadInvalidPomHashFailsAfterAnotherFailure() {
+    val content = mutableMapOf<String, String>()
+      .fakePom("foo.bar:orphan:1", orphanParent, realHash = false)
+    // The first failure is the missing parent. The bad POM must not be trusted once it turns up.
+    assertThrows(IOException::class.java) {
+      resolverFor(content).download("foo.bar:orphan:1", false)
+    }
+    content.fakePom("foo.bar:orphan-parent:1")
+    assertDownloadKeepsFailing(content, "foo.bar:orphan:1", "orphan-1.pom")
+  }
+
+  @Test fun testSimpleDownloadDeletesInvalidPomWhenModuleCannotBeParsed() {
+    val content = mutableMapOf<String, String>().fakeJar()
+      .withBadHash("jarred-1.pom")
+      .withBadHash("jarred-1.module")
+    content[content.keys.single { it.endsWith("jarred-1.module") }] = "{}"
+    assertThrows(Exception::class.java) { resolverFor(content).download("foo.bar:jarred:1", false) }
+    assertThat(resolver.artifactFor("foo.bar:jarred:1").pom.localFile.exists).isFalse()
+  }
+
+  @Test fun testSimpleDownloadRecoversFromInvalidHash() {
+    val content = mutableMapOf<String, String>()
+      .fakePom("foo.bar:orphan:1", orphanParent)
+      .fakePom("foo.bar:orphan-parent:1", realHash = false)
+    assertDownloadKeepsFailing(content, "foo.bar:orphan:1", "orphan-parent-1.pom")
+    // With no hash files to replace them, any bad ones left in the cache would still be used.
+    content.keys.removeAll { it.endsWith("orphan-parent-1.pom.sha1") }
+    content.keys.removeAll { it.endsWith("orphan-parent-1.pom.md5") }
+    assertThat(resolverFor(content).download("foo.bar:orphan:1", false).pom.exists).isTrue()
+  }
+
+  @Test fun testStrictDownloadInvalidHashesFail() {
+    for (badFile in listOf("jarred-1.pom", "jarred-1.module", "jarred-1.jar")) {
+      val content = mutableMapOf<String, String>().fakeJar().withBadHash(badFile)
+      assertDownloadKeepsFailing(content, "foo.bar:jarred:1", badFile, strict = true)
+      cacheDir.resolve("foo").toFile().deleteRecursively()
+    }
+  }
+
+  @Test fun testStrictInvalidPomHashesKeepFailing() {
+    val badPom = mutableMapOf<String, String>().fakePom("foo.bar:lonely:1", realHash = false)
+    val badParent = mutableMapOf<String, String>()
+      .fakePom("foo.bar:orphan:1", orphanParent)
+      .fakePom("foo.bar:orphan-parent:1", realHash = false)
+    val badBom = mutableMapOf<String, String>()
+      .fakePom("foo.bar:importer:1", bomImport)
+      .fakePom("foo.bar:imported-bom:1", realHash = false)
+    val badModule = mutableMapOf<String, String>().fakeJar().withBadHash("jarred-1.module")
+    assertStrictResolveKeepsFailing(badPom, "foo.bar:lonely:1")
+    assertStrictResolveKeepsFailing(badParent, "foo.bar:orphan:1")
+    assertStrictResolveKeepsFailing(badBom, "foo.bar:importer:1")
+    assertStrictResolveKeepsFailing(badModule, "foo.bar:jarred:1")
+  }
+
+  @Test fun testStrictInvalidArtifactHashesKeepFailing() {
+    val content = mutableMapOf<String, String>().fakeJar()
+      .withBadHash("jarred-1.jar")
+      .withBadHash("jarred-1-sources.jar")
+      .withBadHash("jarred-1-extra.zip")
+    val strictResolver = resolverFor(content, strict = true)
+    val resolved = strictResolver.resolve(resolver.artifactFor("foo.bar:jarred:1")).artifact!!
+    val extra = resolved.subArtifact("extra", "zip")
+    repeat(2) {
+      assertThat(strictResolver.downloadArtifact(resolved)).isEqualTo(INVALID_HASH)
+      assertThat(strictResolver.downloadSources(resolved)).isEqualTo(INVALID_HASH)
+      assertThat(strictResolver.downloadSubArtifact(extra)).isEqualTo(INVALID_HASH)
+    }
+  }
+
+  @Test fun testLenientInvalidArtifactHashKeepsFile() {
+    val content = mutableMapOf<String, String>().fakeJar().withBadHash("jarred-1.jar")
+    val lenientResolver = resolverFor(content)
+    val resolved = lenientResolver.resolve(resolver.artifactFor("foo.bar:jarred:1")).artifact!!
+    assertThat(lenientResolver.downloadArtifact(resolved)).isEqualTo(INVALID_HASH)
+    assertThat(resolved.main.localFile.exists).isTrue()
+  }
+
+  /** Adds foo.bar:jarred:1, which has every kind of file, all with correct hashes. */
+  private fun MutableMap<String, String>.fakeJar() = fakeArtifact(
+    repoUrl = repoUrl,
+    coordinate = "foo.bar:jarred:1",
+    suffix = "jar",
+    pomContent = """<?xml version="1.0" encoding="UTF-8"?>
+        <project><modelVersion>4.0.0</modelVersion>
+          <groupId>foo.bar</groupId><artifactId>jarred</artifactId><version>1</version>
+        </project>
+        """.trimIndent(),
+    fileContent = "jar",
+    gradleModuleContent = """{
+        "formatVersion": "1.1",
+        "component": { "group": "foo.bar", "module": "jarred", "version": "1" },
+        "createdBy": { "fake": { "version": "1" } },
+        "variants": []
+      }""",
+    sourceContent = "sources",
+    classifiedFiles = mapOf("extra" to ("extrastuff" to "zip"))
+  )
+
+  private fun MutableMap<String, String>.withBadHash(fileName: String) = apply {
+    val url = keys.single { it.endsWith("/$fileName") }
+    put("$url.sha1", "badhash")
+  }
+
+  /** Asserts that [badFile] fails a download, and that leaving it cached doesn't fix the next one. */
+  private fun assertDownloadKeepsFailing(
+    content: Map<String, String>,
+    coordinate: String,
+    badFile: String,
+    strict: Boolean = false
+  ) = repeat(2) {
+    val e = assertThrows(IOException::class.java) {
+      resolverFor(content, strict = strict).download(coordinate, false)
+    }
+    assertThat(e.message).contains(coordinate)
+    assertThat(e.message).contains(badFile)
+    assertThat(e.message).contains("failed hash validation")
+  }
+
+  private fun assertStrictResolveKeepsFailing(content: Map<String, String>, coordinate: String) =
+    repeat(2) {
+      val (status, resolved) =
+        resolverFor(content, strict = true).resolve(resolver.artifactFor(coordinate))
+      assertThat(status).isNotInstanceOf(SUCCESSFUL::class.java)
+      assertThat(resolved).isNull()
+    }
 
   @Test fun testSimpleDownloadNoSources() {
     val (pom, file, sources) = resolver.download("foo.bar:baz:2", true)

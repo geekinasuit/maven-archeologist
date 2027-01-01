@@ -144,19 +144,32 @@ class ArtifactResolver(
    *
    * If a parent or imported BOM can't be used, the fetch status is always a [FETCH_ERROR], whatever
    * the reason. Its error's message names the POM and gives the reason.
+   *
+   * With strict hash validation, a downloaded file that fails validation is deleted from the cache.
    */
-  fun resolve(artifact: Artifact): ResolutionResult = resolve(artifact, mutableListOf())
+  fun resolve(artifact: Artifact): ResolutionResult {
+    val invalidFiles = mutableListOf<FileSpec>()
+    try {
+      return resolve(artifact, invalidFiles)
+    } finally {
+      if (strictHashValidation) invalidFiles.forEach { it.deleteFromCache() }
+    }
+  }
 
-  /** Resolves [artifact], adding to [invalidPoms] each POM that failed hash validation. */
+  /**
+   * Resolves [artifact], adding to [invalidFiles] each POM that failed hash validation and, if
+   * validation is strict, the gradle module if it did. The caller must delete them from the cache if
+   * it rejects the artifact because of them.
+   */
   private fun resolve(
     artifact: Artifact,
-    invalidPoms: MutableCollection<PomFile>
+    invalidFiles: MutableCollection<FileSpec>
   ): ResolutionResult {
     if (artifact is ResolvedArtifact) return ResolutionResult(FOUND_IN_CACHE, artifact)
 
     info { "Fetching ${artifact.coordinate}" }
     val pomResult = fetcher.fetchFile(artifact.pom, repositories = repositories)
-    if (pomResult is INVALID_HASH) invalidPoms.add(artifact.pom)
+    if (pomResult is INVALID_HASH) invalidFiles.add(artifact.pom)
 
     when (pomResult) {
       is ERROR -> return ResolutionResult(pomResult, null)
@@ -182,8 +195,14 @@ class ArtifactResolver(
             is ERROR -> return ResolutionResult(status, null)
             is FETCH_ERROR -> return ResolutionResult(status, null)
             is INVALID_HASH -> {
-              if (!strictHashValidation) status
-              else return ResolutionResult(status, null)
+              if (strictHashValidation) {
+                invalidFiles.add(artifact.gradleModule)
+                // The module is only fetched along with the pom, so a cached pom would make the next
+                // call succeed without the module.
+                artifact.pom.deleteFromCache()
+                return ResolutionResult(status, null)
+              }
+              status
             }
             else -> status // successful or not found
           }
@@ -194,7 +213,7 @@ class ArtifactResolver(
     }
 
     val modelResult = try {
-      resolveMavenModel(artifact.pom, onInvalidHash = { invalidPoms.add(it) })
+      resolveMavenModel(artifact.pom, onInvalidHash = { invalidFiles.add(it) })
     } catch (e: ModelBuildingException) {
       return ResolutionResult(
         FETCH_ERROR(message = "Error processing maven pom.", error = e),
@@ -214,7 +233,7 @@ class ArtifactResolver(
     }
 
     return ResolutionResult(
-      status = if (invalidPoms.isNotEmpty()) INVALID_HASH else pomResult,
+      status = if (invalidFiles.isNotEmpty()) INVALID_HASH else pomResult,
       artifact = ResolvedArtifact(
         modelResult.effectiveModel,
         gradleModel,
@@ -260,11 +279,12 @@ class ArtifactResolver(
    *
    * The resulting downloaded (or cached) file is available via [ResolvedArtifact.main.localFile]
    * (typically pointing at the file within the user's local maven repository, or another local
-   * repository if one is configured.)
+   * repository if one is configured.) With strict hash validation, it is deleted if it was downloaded
+   * and failed validation.
    */
   fun downloadArtifact(artifact: ResolvedArtifact): FetchStatus {
     info { "Fetching ${artifact.coordinate}" }
-    return fetcher.fetchFile(artifact.main, repositories = repositories)
+    return fetchArtifactFile(artifact.main)
   }
 
   /**
@@ -272,11 +292,12 @@ class ArtifactResolver(
    *
    * The resulting downloaded (or cached) file is available via [ResolvedArtifact.sources.localFile]
    * (typically pointing at the file within the user's local maven repository, or another local
-   * repository if one is configured.)
+   * repository if one is configured.) With strict hash validation, it is deleted if it was downloaded
+   * and failed validation.
    */
   fun downloadSources(artifact: ResolvedArtifact): FetchStatus {
     info { "Fetching ${artifact.coordinate} sources" }
-    return fetcher.fetchFile(artifact.sources, repositories = repositories)
+    return fetchArtifactFile(artifact.sources)
   }
 
   /**
@@ -284,10 +305,15 @@ class ArtifactResolver(
    *
    * The resulting downloaded (or cached) file is available via [ClassifiedFile.localFile]
    * (typically pointing at the file within the user's local maven repository, or another local
-   * repository if one is configured.)
+   * repository if one is configured.) With strict hash validation, it is deleted if it was downloaded
+   * and failed validation.
    */
-  fun downloadSubArtifact(subArtifact: ClassifiedFile): FetchStatus {
-    return fetcher.fetchFile(subArtifact, repositories = repositories)
+  fun downloadSubArtifact(subArtifact: ClassifiedFile): FetchStatus = fetchArtifactFile(subArtifact)
+
+  private fun fetchArtifactFile(file: FileSpec): FetchStatus {
+    val status = fetcher.fetchFile(file, repositories = repositories)
+    if (status is INVALID_HASH && strictHashValidation) file.deleteFromCache()
+    return status
   }
 
   /**
@@ -315,20 +341,33 @@ class ArtifactResolver(
    * or an imported BOM fails hash validation when it is downloaded, whether or not strict hash
    * validation is enabled. This will NOT fail if the -sources.jar is not successfully downloaded,
    * but will rather return SUCCESSFUL with a null entry
+   *
+   * If it fails because of hash validation, the exception's message names the files. They are deleted
+   * from the cache, as is a -sources.jar that fails validation. A gradle module that fails it is
+   * only rejected if strict hash validation is enabled.
    */
   @Throws(IOException::class)
   fun download(coordinate: String, downloadSources: Boolean = false): SimpleDownloadResult {
     val artifact = artifactFor(coordinate)
-    val resolution = resolve(artifact)
+    val invalidFiles = mutableListOf<FileSpec>()
+    val resolution = try {
+      resolve(artifact, invalidFiles)
+    } finally {
+      invalidFiles.forEach { it.deleteFromCache() }
+    }
+    if (invalidFiles.isNotEmpty()) {
+      val otherFailure = (resolution.status as? FETCH_ERROR)?.error
+      throw invalidHashException(coordinate, invalidFiles, cause = otherFailure)
+    }
     val resolvedArtifact = resolution.artifact
         ?: throw IOException("Could not resolve pom file for $coordinate: ${resolution.status}")
-    if (resolution.status is INVALID_HASH) {
-      throw IOException(
-        "Could not download $coordinate: its pom, or a parent or BOM that it uses, failed hash validation"
-      )
-    }
     val status = downloadArtifact(resolvedArtifact)
+    if (status is INVALID_HASH) {
+      resolvedArtifact.main.deleteFromCache()
+      throw invalidHashException(coordinate, listOf(resolvedArtifact.main))
+    }
     val sourcesStatus = if (downloadSources) downloadSources(resolvedArtifact) else null
+    if (sourcesStatus is INVALID_HASH) resolvedArtifact.sources.deleteFromCache()
     if (status is SUCCESSFUL)
       return SimpleDownloadResult(
         pom = resolvedArtifact.pom.localFile,
@@ -341,6 +380,15 @@ class ArtifactResolver(
       )
     else throw IOException("Could not download artifact for $coordinate: $status")
   }
+
+  private fun invalidHashException(
+    coordinate: String,
+    files: List<FileSpec>,
+    cause: Throwable? = null
+  ) = IOException(
+    "Could not download $coordinate: ${files.joinToString { "${it.path}" }} failed hash validation",
+    cause
+  )
 }
 
 /**
